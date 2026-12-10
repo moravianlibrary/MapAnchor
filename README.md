@@ -47,4 +47,4 @@ Code: Apache-2.0. GeoNames data: CC BY 4.0; attribute GeoNames.
 
 ## Acknowledgement
 
-"The software was funded by the Institutional support for long term conceptual development of a research organization (The Moravian Library) by the Czech Ministry of Culture."
+The software was funded by the Institutional support for long term conceptual development of a research organization (The Moravian Library) by the Czech Ministry of Culture.
