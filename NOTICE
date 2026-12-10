@@ -1,0 +1,20 @@
+MapAnchor
+Copyright 2026 Filip Bím
+
+This product includes software developed by Filip Bím
+from the Moravian Library in Brno.
+
+The software source code in this repository is licensed under the Apache
+License, Version 2.0. See the LICENSE file for the full license text.
+
+Attribution should be provided in a reasonable manner when redistributing or
+using this software in derived works, documentation, publications, or services.
+Suggested attribution:
+
+  MapAnchor, developed by Filip Bím from the
+  Moravian Library in Brno.
+
+GeoNames data is downloaded or supplied by the operator at gazetteer installation time. The
+data is licensed under Creative Commons Attribution 4.0 International (CC BY 4.0). Attribute
+the source to GeoNames (https://www.geonames.org/). GeoNames data changes daily; each
+MapAnchor gazetteer records its coverage, fetch date and source content hash.

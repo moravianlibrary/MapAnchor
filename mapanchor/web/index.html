@@ -1,0 +1,869 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MapAnchor</title>
+<link rel="icon" href="data:,">
+<style>
+:root {
+  --bg: #f6f5f1; --panel: #ffffff; --ink: #1d2327; --muted: #667078; --line: #d9d6cd;
+  --accent: #0b6e69; --accent-ink: #ffffff; --good: #15803d; --bad: #b42318; --idle: #b45309;
+  --stage: #2b2f33;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #15181b; --panel: #1e2226; --ink: #e8e6e1; --muted: #98a1a8; --line: #343a40;
+    --accent: #3fb5ae; --accent-ink: #0c1f1e; --good: #4ade80; --bad: #f87171; --idle: #fbbf24; --stage: #0d0f11; }
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: var(--bg);
+  display: grid; grid-template-columns: minmax(0, 1fr) 360px; grid-template-rows: auto minmax(0, 1fr); }
+header { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; padding: 8px 14px;
+  background: var(--panel); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+header h1 { font-size: 16px; margin: 0 8px 0 0; letter-spacing: .01em; }
+header .spacer { flex: 1; }
+button, .button { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line);
+  border-radius: 6px; padding: 6px 11px; cursor: pointer; }
+button:hover, .button:hover { border-color: var(--accent); }
+button:disabled { opacity: .5; cursor: default; border-color: var(--line); }
+button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+input[type=text] { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line);
+  border-radius: 6px; padding: 6px 8px; min-width: 0; }
+input[type=text]:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+#stage { position: relative; overflow: hidden; background: var(--stage); cursor: crosshair; touch-action: none; }
+#stage.empty { cursor: default; }
+#stage.panning { cursor: grabbing; }
+#view { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+#world { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; will-change: transform; }
+#mapPanel { position: absolute; left: 10px; bottom: 10px; width: 320px; height: 230px; display: none; z-index: 4;
+  border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: #dfe5e8; cursor: pointer;
+  box-shadow: 0 8px 24px rgba(0,0,0,.35); }
+#mapPanel.shown { display: block; }
+#mapPanel.full { inset: 0; width: auto; height: auto; border: none; border-radius: 0; cursor: grab; z-index: 6; }
+#mapPanel.full.panning { cursor: grabbing; }
+#map { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+#mapBar { position: absolute; left: 8px; top: 8px; display: flex; gap: 8px; align-items: center; padding: 4px 8px;
+  border-radius: 6px; background: var(--panel); border: 1px solid var(--line); cursor: default; }
+#mapBar label { display: none; align-items: center; gap: 6px; color: var(--muted); }
+#mapPanel.full #mapBar label { display: flex; }
+#mapBar button { padding: 3px 9px; }
+#mapNote { position: absolute; right: 0; bottom: 0; padding: 1px 6px; font-size: 11px; color: #333;
+  background: rgba(255,255,255,.8); border-top-left-radius: 4px; cursor: default; }
+#meter { height: 6px; border-radius: 3px; background: var(--line); margin-top: 8px; overflow: hidden; display: none; }
+#meter i { display: block; height: 100%; width: 0; background: var(--idle); transition: width .2s; }
+#meter.good i { background: var(--good); }
+#advice { color: var(--muted); margin: 8px 0 0; }
+details { margin-top: 10px; }
+summary { cursor: pointer; color: var(--muted); }
+details label { display: block; margin: 8px 0 4px; }
+details p { color: var(--muted); margin: 6px 0 0; font-size: 12.5px; }
+details input[type=text] { width: 100%; }
+.check { display: flex; gap: 6px; align-items: center; flex: 1; color: var(--ink); }
+.marker { position: absolute; width: 0; height: 0; }
+.marker i { position: absolute; left: -7px; top: -7px; width: 14px; height: 14px; border-radius: 50%;
+  background: var(--idle); border: 2px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.55); cursor: pointer; }
+.marker.used i { background: var(--good); }
+.marker.unused i { background: var(--bad); }
+.marker.selected i { box-shadow: 0 0 0 3px #fff, 0 0 0 5px var(--accent); }
+.marker span { position: absolute; left: 11px; top: -11px; white-space: nowrap; padding: 1px 6px; border-radius: 4px;
+  background: rgba(20,22,24,.82); color: #fff; font-size: 12.5px; pointer-events: none; }
+#drop { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center;
+  color: #c9ced2; padding: 24px; }
+#drop div { max-width: 460px; }
+#drop h2 { font-size: 20px; margin: 0 0 10px; color: #fff; }
+#drop ol { text-align: left; margin: 14px 0 18px; padding-left: 22px; }
+#editor { position: absolute; display: none; z-index: 5; background: var(--panel); border: 1px solid var(--line);
+  border-radius: 8px; padding: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.3); gap: 6px; }
+#editor input { width: 210px; }
+#zoom { position: absolute; right: 10px; bottom: 10px; display: flex; gap: 6px; }
+aside { background: var(--panel); border-left: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+aside section { padding: 12px 14px; border-bottom: 1px solid var(--line); }
+aside h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 8px; }
+#hint { color: var(--muted); margin: 0; }
+#list { flex: 1; overflow: auto; padding: 0; margin: 0; list-style: none; min-height: 60px; }
+#list li { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; gap: 8px; align-items: center;
+  padding: 6px 14px; border-bottom: 1px solid var(--line); cursor: pointer; }
+#list li.selected { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+#list li b { font-weight: 600; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#list li small { color: var(--muted); display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#list .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--idle); }
+#list li.used .dot { background: var(--good); }
+#list li.unused .dot { background: var(--bad); }
+#list button { padding: 1px 7px; border: none; background: none; color: var(--muted); font-size: 16px; }
+#status { font-weight: 600; }
+#status.found { color: var(--good); }
+#status.failed { color: var(--bad); }
+#facts { margin: 8px 0 0; display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; }
+#facts dt { color: var(--muted); }
+#facts dd { margin: 0; font-variant-numeric: tabular-nums; }
+#downloads { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.row { display: flex; gap: 6px; align-items: center; }
+.row input[type=text] { flex: 1; }
+input[type=file] { display: none; }
+@media (max-width: 860px) {
+  body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(280px, 55vh) auto; }
+  aside { border-left: none; border-top: 1px solid var(--line); }
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>MapAnchor</h1>
+  <label class="button" for="imageFile">Open map image</label>
+  <input type="file" id="imageFile" accept="image/jpeg,image/png,image/webp,image/gif,image/bmp">
+  <label class="button" for="labelFile" title="ALTO, PAGE XML, JSON or CSV">Import labels</label>
+  <input type="file" id="labelFile" accept=".xml,.json,.csv,.tsv,.txt">
+  <button id="exportLabels" disabled>Save labels</button>
+  <button id="clearLabels" disabled>Clear</button>
+  <span class="spacer"></span>
+  <span id="gazetteer" style="color: var(--muted)"></span>
+</header>
+<main id="stage" class="empty">
+  <canvas id="view"></canvas>
+  <div id="world"></div>
+  <div id="drop"><div>
+    <h2>Place a map by its names</h2>
+    <ol>
+      <li>Open a scan of the map, or drop it here.</li>
+      <li>Click a town and type its name as written on the map. Repeat for about ten places spread over the sheet.</li>
+      <li>From six places on, the map is located as you go and shown on a real map. Download the result.</li>
+    </ol>
+    <label class="button" for="imageFile">Open map image</label>
+  </div></div>
+  <form id="editor" class="row">
+    <input type="text" id="name" placeholder="Place name" autocomplete="off" spellcheck="false">
+    <button class="primary" type="submit">Save</button>
+    <button type="button" id="remove">Delete</button>
+  </form>
+  <div id="mapPanel" title="Show on the real map">
+    <canvas id="map"></canvas>
+    <div id="mapBar">
+      <button id="mapToggle" type="button">Enlarge</button>
+      <label>Scan opacity <input type="range" id="opacity" min="0" max="100" value="70"></label>
+    </div>
+    <div id="mapNote"></div>
+  </div>
+  <div id="zoom">
+    <button id="zoomOut" title="Zoom out">−</button>
+    <button id="zoomFit" title="Fit to window">Fit</button>
+    <button id="zoomIn" title="Zoom in">+</button>
+  </div>
+</main>
+<aside>
+  <section>
+    <h2>Places <span id="count"></span></h2>
+    <p id="hint">Click the town symbol, or the middle of the name if there is none. Scroll to zoom, drag to move.</p>
+  </section>
+  <ul id="list"></ul>
+  <section>
+    <h2>Georeference</h2>
+    <div class="row">
+      <label class="check"><input type="checkbox" id="live" checked> Update as I add places</label>
+      <button class="primary" id="run" disabled>Georeference</button>
+    </div>
+    <p id="status" style="margin: 10px 0 0"></p>
+    <div id="meter"><i></i></div>
+    <dl id="facts"></dl>
+    <p id="advice"></p>
+    <div id="downloads"></div>
+    <details>
+      <summary>Options</summary>
+      <label for="region">Search only in these countries</label>
+      <input type="text" id="region" placeholder="all installed countries" spellcheck="false">
+      <p>Leave empty and MapAnchor looks for the map anywhere in the installed place names. If you already know where the map is, two-letter country codes such as CZ,AT keep the search there, which helps when few places are entered.</p>
+    </details>
+  </section>
+</aside>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const stage = $("stage"), world = $("world"), view = $("view"), editor = $("editor"), nameInput = $("name");
+const mapPanel = $("mapPanel"), mapCanvas = $("map");
+const MIN_PLACES = 6, LIVE_MAX = 60, LIVE_DELAY_MS = 350, PREVIEW_SIDE = 2400, CLICK_SLOP = 5;
+const scan = { image: null, preview: null, ratio: 1, queued: false, markerScale: 0 };
+const chart = { cx: 0.5, cy: 0.35, zoom: 3, tiles: new Map(), overlay: null, touched: false, queued: false,
+  url: "", attribution: "" };
+const live = { timer: 0, busy: false, again: false };
+const FORMATS = [["gcp", "QGIS points", ".points"], ["geojson", "GeoJSON", ".geojson"], ["worldfile", "World file", ".wld"],
+  ["iiif", "IIIF annotation", ".georef.json"], ["csv", "CSV", ".csv"], ["json", "Full JSON", ".json"]];
+const state = { name: null, width: 0, height: 0, scale: 1, x: 0, y: 0, labels: [], selected: null, nextId: 1,
+  result: null, key: sessionStorage.getItem("mapanchor-key") || "" };
+
+function storageKey() { return `mapanchor:${state.name}:${state.width}x${state.height}`; }
+function persist() {
+  if (!state.name) return;
+  try { localStorage.setItem(storageKey(), JSON.stringify(state.labels.map(({ id, text, x, y }) => ({ id, text, x, y })))); }
+  catch (error) { console.warn(error); }
+}
+function restore() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(storageKey()) || "[]");
+    return Array.isArray(saved) ? saved.filter((row) => row && typeof row.text === "string") : [];
+  } catch (error) { return []; }
+}
+function sizeCanvas(canvas) {
+  const ratio = window.devicePixelRatio || 1;
+  const width = Math.max(1, Math.round(canvas.clientWidth * ratio)), height = Math.max(1, Math.round(canvas.clientHeight * ratio));
+  if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
+  return ratio;
+}
+function drawScan() {
+  scan.queued = false;
+  const ratio = sizeCanvas(view);
+  const context = view.getContext("2d");
+  context.setTransform(1, 0, 0, 1, 0, 0);
+  context.clearRect(0, 0, view.width, view.height);
+  if (!scan.image) return;
+  const usePreview = scan.preview && state.scale * ratio <= scan.ratio;
+  const source = usePreview ? scan.preview : scan.image;
+  const factor = usePreview ? scan.ratio : 1;
+  const x0 = Math.max(0, -state.x / state.scale), y0 = Math.max(0, -state.y / state.scale);
+  const x1 = Math.min(state.width, (view.clientWidth - state.x) / state.scale);
+  const y1 = Math.min(state.height, (view.clientHeight - state.y) / state.scale);
+  if (x1 <= x0 || y1 <= y0) return;
+  context.imageSmoothingEnabled = true;
+  context.imageSmoothingQuality = state.scale * ratio < factor ? "high" : "low";
+  context.drawImage(source, x0 * factor, y0 * factor, (x1 - x0) * factor, (y1 - y0) * factor,
+    (state.x + x0 * state.scale) * ratio, (state.y + y0 * state.scale) * ratio,
+    (x1 - x0) * state.scale * ratio, (y1 - y0) * state.scale * ratio);
+}
+function applyView() {
+  world.style.transform = `translate(${state.x}px, ${state.y}px) scale(${state.scale})`;
+  if (scan.markerScale !== state.scale) {
+    scan.markerScale = state.scale;
+    for (const node of world.querySelectorAll(".marker")) node.style.transform = `scale(${1 / state.scale})`;
+  }
+  placeEditor();
+  if (!scan.queued) { scan.queued = true; requestAnimationFrame(drawScan); }
+}
+function fit() {
+  if (!state.width) return;
+  const box = stage.getBoundingClientRect();
+  state.scale = Math.min(box.width / state.width, box.height / state.height) * 0.96;
+  state.x = (box.width - state.width * state.scale) / 2;
+  state.y = (box.height - state.height * state.scale) / 2;
+  applyView();
+}
+function zoomAt(clientX, clientY, factor) {
+  if (!state.width) return;
+  const box = stage.getBoundingClientRect();
+  const px = clientX - box.left, py = clientY - box.top;
+  const next = Math.min(12, Math.max(0.01, state.scale * factor));
+  state.x = px - (px - state.x) * (next / state.scale);
+  state.y = py - (py - state.y) * (next / state.scale);
+  state.scale = next;
+  applyView();
+}
+function toImage(clientX, clientY) {
+  const box = stage.getBoundingClientRect();
+  return [(clientX - box.left - state.x) / state.scale, (clientY - box.top - state.y) / state.scale];
+}
+function labelById(id) { return state.labels.find((label) => label.id === id); }
+function matchFor(label) {
+  const matches = state.result && state.result.georef && state.result.georef.word_matches;
+  return matches ? matches[label.id] : null;
+}
+function labelState(label) {
+  if (!state.result || label.stale) return "";
+  const match = matchFor(label);
+  return match && match.inlier ? "used" : "unused";
+}
+function describe(label) {
+  if (!state.result || label.stale) return `x ${Math.round(label.x)}, y ${Math.round(label.y)}`;
+  const match = matchFor(label);
+  const word = (state.result.words || []).find((row) => row.id === label.id);
+  const where = word && word.lon != null ? `${word.lat.toFixed(4)}°, ${word.lon.toFixed(4)}°` : "";
+  if (match && match.inlier) return `${match.name} · ${where}`;
+  if (match && match.name) return `not used (nearest name: ${match.name}) ${where ? "· " + where : ""}`;
+  return `no matching place ${where ? "· " + where : ""}`;
+}
+function render() {
+  for (const node of world.querySelectorAll(".marker")) node.remove();
+  scan.markerScale = 0;
+  const list = $("list");
+  list.textContent = "";
+  for (const label of state.labels) {
+    const kind = labelState(label);
+    const marker = document.createElement("div");
+    marker.className = `marker ${kind} ${state.selected === label.id ? "selected" : ""}`;
+    marker.style.left = `${label.x}px`;
+    marker.style.top = `${label.y}px`;
+    marker.dataset.id = label.id;
+    const dot = document.createElement("i");
+    const text = document.createElement("span");
+    text.textContent = label.text || "…";
+    marker.append(dot, text);
+    world.append(marker);
+    const item = document.createElement("li");
+    item.className = `${kind} ${state.selected === label.id ? "selected" : ""}`;
+    item.dataset.id = label.id;
+    const bullet = document.createElement("span");
+    bullet.className = "dot";
+    const body = document.createElement("div");
+    const title = document.createElement("b");
+    title.textContent = label.text || "…";
+    const detail = document.createElement("small");
+    detail.textContent = describe(label);
+    body.append(title, detail);
+    const remove = document.createElement("button");
+    remove.textContent = "×";
+    remove.title = "Delete";
+    remove.dataset.remove = label.id;
+    item.append(bullet, body, remove);
+    list.append(item);
+  }
+  const named = state.labels.filter((label) => label.text.trim()).length;
+  $("count").textContent = named ? `(${named})` : "";
+  $("run").disabled = named < 1 || !state.width;
+  $("exportLabels").disabled = $("clearLabels").disabled = !state.labels.length;
+  $("hint").textContent = !state.width ? "Open a map image to begin."
+    : named < MIN_PLACES ? `Click the town symbol, or the middle of the name if there is none. Scroll to zoom, drag to move.`
+    : "Add places near the corners and edges for a steadier fit. Scroll to zoom, drag to move.";
+  applyView();
+}
+function placeEditor() {
+  const label = labelById(state.selected);
+  if (!label || editor.style.display !== "flex") return;
+  const box = stage.getBoundingClientRect();
+  const left = Math.min(box.width - 370, Math.max(6, label.x * state.scale + state.x + 14));
+  const top = Math.min(box.height - 54, Math.max(6, label.y * state.scale + state.y + 12));
+  editor.style.left = `${left}px`;
+  editor.style.top = `${top}px`;
+}
+function openEditor(id) {
+  state.selected = id;
+  const label = labelById(id);
+  render();
+  editor.style.display = "flex";
+  nameInput.value = label.text;
+  placeEditor();
+  nameInput.focus();
+  nameInput.select();
+}
+function closeEditor(commit) {
+  const label = labelById(state.selected);
+  let changed = false;
+  if (label) {
+    if (commit && nameInput.value.trim() !== label.text) { label.text = nameInput.value.trim(); label.stale = true; changed = true; }
+    if (!label.text.trim()) state.labels = state.labels.filter((row) => row.id !== label.id);
+  }
+  editor.style.display = "none";
+  state.selected = null;
+  persist();
+  render();
+  if (changed) schedule();
+}
+function removeLabel(id) {
+  state.labels = state.labels.filter((label) => label.id !== id);
+  if (state.selected === id) { editor.style.display = "none"; state.selected = null; }
+  persist();
+  render();
+  schedule();
+}
+function resetResult() {
+  state.result = null;
+  $("status").textContent = "";
+  $("status").className = "";
+  $("facts").textContent = "";
+  $("advice").textContent = "";
+  $("downloads").textContent = "";
+  $("meter").style.display = "none";
+  chart.overlay = null;
+  setMapMode(false);
+  mapPanel.classList.remove("shown");
+}
+function namedCount() { return state.labels.filter((label) => label.text.trim()).length; }
+function showWaiting() {
+  const named = namedCount(), meter = $("meter");
+  resetResult();
+  if (!state.width || !named) return;
+  meter.style.display = "block";
+  meter.className = "";
+  meter.firstElementChild.style.width = `${Math.min(100, named / MIN_PLACES * 100)}%`;
+  $("status").textContent = `${named} of ${MIN_PLACES} places needed`;
+  $("advice").textContent = "Spread them over the sheet; places close together say little about where the map is.";
+}
+function schedule() {
+  clearTimeout(live.timer);
+  if (!state.width) return;
+  const named = namedCount();
+  if (named < MIN_PLACES) { showWaiting(); return; }
+  if (!$("live").checked) return;
+  if (named > LIVE_MAX) {
+    $("advice").textContent = `Live updates stop above ${LIVE_MAX} places. Press Georeference to recalculate.`;
+    return;
+  }
+  live.timer = setTimeout(() => run(true), LIVE_DELAY_MS);
+}
+function loadImage(file) {
+  const url = URL.createObjectURL(file);
+  const probe = new Image();
+  probe.onload = () => {
+    state.name = file.name;
+    state.width = probe.naturalWidth;
+    state.height = probe.naturalHeight;
+    scan.image = probe;
+    scan.ratio = Math.min(1, PREVIEW_SIDE / Math.max(state.width, state.height));
+    scan.preview = null;
+    if (scan.ratio < 1) {
+      const preview = document.createElement("canvas");
+      preview.width = Math.max(1, Math.round(state.width * scan.ratio));
+      preview.height = Math.max(1, Math.round(state.height * scan.ratio));
+      const context = preview.getContext("2d");
+      context.imageSmoothingQuality = "high";
+      context.drawImage(probe, 0, 0, preview.width, preview.height);
+      scan.preview = preview;
+    }
+    state.labels = restore();
+    state.nextId = 1 + state.labels.reduce((most, label) => Math.max(most, Number(String(label.id).replace(/\D/g, "")) || 0), 0);
+    state.selected = null;
+    editor.style.display = "none";
+    $("drop").style.display = "none";
+    stage.classList.remove("empty");
+    resetResult();
+    fit();
+    render();
+    schedule();
+  };
+  probe.onerror = () => {
+    URL.revokeObjectURL(url);
+    alert("The browser cannot display this image. Convert TIFF or JPEG 2000 scans to JPEG or PNG first.");
+  };
+  probe.src = url;
+}
+async function call(path, options) {
+  const headers = Object.assign({}, options.headers || {});
+  if (state.key) headers["X-API-Key"] = state.key;
+  let response = await fetch(path, Object.assign({}, options, { headers }));
+  if (response.status === 401) {
+    const key = prompt("This server needs an API key:");
+    if (!key) throw new Error("An API key is required.");
+    state.key = key;
+    sessionStorage.setItem("mapanchor-key", key);
+    headers["X-API-Key"] = key;
+    response = await fetch(path, Object.assign({}, options, { headers }));
+  }
+  return response;
+}
+async function failure(response) {
+  try { const body = await response.json(); return body.detail || response.statusText; }
+  catch (error) { return response.statusText || `HTTP ${response.status}`; }
+}
+function payload() {
+  return JSON.stringify({ image_name: state.name, size_wh: [state.width, state.height],
+    words: state.labels.filter((label) => label.text.trim())
+      .map((label) => ({ id: label.id, text: label.text.trim(), x: label.x, y: label.y, confidence: 1 })) });
+}
+function query(format) {
+  const parameters = new URLSearchParams({ fmt: format, group_by: "none" });
+  const region = $("region").value.trim();
+  if (region) parameters.set("region", region);
+  return `api/v1/georef?${parameters}`;
+}
+function verdict(summary) {
+  const inliers = Number(summary.inliers) || 0, spread = Number(summary.coverage) || 0;
+  if (inliers >= 12 && spread >= 0.3) return ["Strong", 100, "Plenty of places, well spread. More will change little."];
+  if (inliers >= 8 && spread >= 0.15) return ["Good", 75, "A few more places near the edges would make it steadier."];
+  if (spread < 0.15) return ["Weak", 40, "The places used sit close together. Add some far apart, near the corners and edges."];
+  return ["Just enough", 50, "Only a few places agree so far. Add more to make the result trustworthy."];
+}
+function showResult() {
+  const block = state.result.georef || {};
+  const summary = block.summary || {};
+  const status = $("status"), facts = $("facts"), downloads = $("downloads"), meter = $("meter"), advice = $("advice");
+  facts.textContent = "";
+  downloads.textContent = "";
+  advice.textContent = "";
+  const add = (name, value) => {
+    const term = document.createElement("dt"), data = document.createElement("dd");
+    term.textContent = name;
+    data.textContent = value;
+    facts.append(term, data);
+  };
+  meter.style.display = "block";
+  if (block.status === "found") {
+    const [grade, width, tip] = verdict(summary);
+    status.className = "found";
+    status.textContent = `Located near ${summary.area_label || "—"}`;
+    meter.className = width >= 75 ? "good" : "";
+    meter.firstElementChild.style.width = `${width}%`;
+    add("Fit", grade);
+    add("Places used", `${summary.inliers} of ${namedCount()}`);
+    add("Typical error", `${summary.rms_km} km`);
+    add("Spread", `${Math.round((Number(summary.coverage) || 0) * 100)} % of the sheet`);
+    if (summary.center) add("Centre", `${summary.center[1].toFixed(4)}°, ${summary.center[0].toFixed(4)}°`);
+    add("Scale", `1 : ${Number(summary.scale_denominator_300dpi).toLocaleString("en")} at 300 dpi`);
+    advice.textContent = tip;
+  } else {
+    status.className = "failed";
+    status.textContent = block.status === "unavailable" ? "No gazetteer is installed" : "Not located yet";
+    meter.className = "";
+    meter.firstElementChild.style.width = "25%";
+    add("Reason", block.reason || "—");
+    if (block.status !== "unavailable") advice.textContent = "Add more places spread over the sheet, check the spellings, or limit the countries under Options.";
+  }
+  for (const [format, title, suffix] of FORMATS) {
+    if (block.status !== "found" && ["gcp", "worldfile", "iiif"].includes(format)) continue;
+    const button = document.createElement("button");
+    button.textContent = title;
+    button.onclick = () => download(format, suffix);
+    downloads.append(button);
+  }
+  showOnMap();
+}
+function mercator(lon, lat) {
+  const limited = Math.max(-85.0511, Math.min(85.0511, lat)) * Math.PI / 180;
+  return [(lon + 180) / 360, (1 - Math.log(Math.tan(Math.PI / 4 + limited / 2)) / Math.PI) / 2];
+}
+function projector(model) {
+  const radius = 6378137, order = Number(model.order) || 1;
+  const cosine = Math.max(0.05, Math.cos(model.lat0 * Math.PI / 180));
+  return (x, y) => {
+    const u = x / Math.max(model.width, 1), v = y / Math.max(model.height, 1);
+    const basis = order === 1 ? [1, u, v] : [1, u, v, u * u, u * v, v * v];
+    let east = 0, north = 0;
+    for (let index = 0; index < basis.length; index++) {
+      east += basis[index] * model.easting[index];
+      north += basis[index] * model.northing[index];
+    }
+    return mercator(model.lon0 + east / (radius * cosine) * 180 / Math.PI, model.lat0 + north / radius * 180 / Math.PI);
+  };
+}
+function triangle(context, source, from, to) {
+  const [x0, y0, x1, y1, x2, y2] = from, [u0, v0, u1, v1, u2, v2] = to;
+  const det = x0 * (y1 - y2) + x1 * (y2 - y0) + x2 * (y0 - y1);
+  if (!det) return;
+  const a = (u0 * (y1 - y2) + u1 * (y2 - y0) + u2 * (y0 - y1)) / det;
+  const c = (u0 * (x2 - x1) + u1 * (x0 - x2) + u2 * (x1 - x0)) / det;
+  const e = (u0 * (x1 * y2 - x2 * y1) + u1 * (x2 * y0 - x0 * y2) + u2 * (x0 * y1 - x1 * y0)) / det;
+  const b = (v0 * (y1 - y2) + v1 * (y2 - y0) + v2 * (y0 - y1)) / det;
+  const d = (v0 * (x2 - x1) + v1 * (x0 - x2) + v2 * (x1 - x0)) / det;
+  const f = (v0 * (x1 * y2 - x2 * y1) + v1 * (x2 * y0 - x0 * y2) + v2 * (x0 * y1 - x1 * y0)) / det;
+  const mx = (u0 + u1 + u2) / 3, my = (v0 + v1 + v2) / 3;
+  const grow = (u, v) => { const length = Math.hypot(u - mx, v - my) || 1; return [u + (u - mx) / length * 0.7, v + (v - my) / length * 0.7]; };
+  context.save();
+  context.beginPath();
+  context.moveTo(...grow(u0, v0));
+  context.lineTo(...grow(u1, v1));
+  context.lineTo(...grow(u2, v2));
+  context.closePath();
+  context.clip();
+  context.setTransform(a, b, c, d, e, f);
+  context.drawImage(source, 0, 0);
+  context.restore();
+}
+function buildOverlay() {
+  const model = state.result && state.result.georef && state.result.georef.transform;
+  const source = scan.preview || scan.image;
+  if (!model || !source) return null;
+  const project = projector(model), cells = 10, points = [];
+  let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+  for (let row = 0; row <= cells; row++) for (let column = 0; column <= cells; column++) {
+    const point = project(state.width * column / cells, state.height * row / cells);
+    if (!Number.isFinite(point[0]) || !Number.isFinite(point[1])) return null;
+    points.push(point);
+    left = Math.min(left, point[0]); right = Math.max(right, point[0]);
+    top = Math.min(top, point[1]); bottom = Math.max(bottom, point[1]);
+  }
+  if (!(right > left) || !(bottom > top)) return null;
+  const size = 1600 / Math.max(right - left, bottom - top);
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.ceil((right - left) * size));
+  canvas.height = Math.max(1, Math.ceil((bottom - top) * size));
+  const context = canvas.getContext("2d");
+  const sw = source.width || source.naturalWidth, sh = source.height || source.naturalHeight;
+  const at = (row, column) => {
+    const point = points[row * (cells + 1) + column];
+    return [sw * column / cells, sh * row / cells, (point[0] - left) * size, (point[1] - top) * size];
+  };
+  for (let row = 0; row < cells; row++) for (let column = 0; column < cells; column++) {
+    const p = at(row, column), q = at(row, column + 1), r = at(row + 1, column), t = at(row + 1, column + 1);
+    triangle(context, source, [p[0], p[1], q[0], q[1], r[0], r[1]], [p[2], p[3], q[2], q[3], r[2], r[3]]);
+    triangle(context, source, [q[0], q[1], t[0], t[1], r[0], r[1]], [q[2], q[3], t[2], t[3], r[2], r[3]]);
+  }
+  return { canvas, left, top, right, bottom };
+}
+function fitMap() {
+  const overlay = chart.overlay;
+  if (!overlay) return;
+  const width = Math.max(1, mapCanvas.clientWidth), height = Math.max(1, mapCanvas.clientHeight);
+  const span = Math.max((overlay.right - overlay.left) * 256 / width, (overlay.bottom - overlay.top) * 256 / height) * 1.35;
+  chart.zoom = Math.max(1, Math.min(18, -Math.log2(span)));
+  chart.cx = (overlay.left + overlay.right) / 2;
+  chart.cy = (overlay.top + overlay.bottom) / 2;
+}
+function tile(z, x, y) {
+  const count = 2 ** z, key = `${z}/${((x % count) + count) % count}/${y}`;
+  if (y < 0 || y >= count || !chart.url) return null;
+  let entry = chart.tiles.get(key);
+  if (!entry) {
+    if (chart.tiles.size > 400) chart.tiles.delete(chart.tiles.keys().next().value);
+    entry = new Image();
+    entry.onload = requestMap;
+    const [tz, tx, ty] = key.split("/");
+    entry.src = chart.url.replace("{z}", tz).replace("{x}", tx).replace("{y}", ty);
+    chart.tiles.set(key, entry);
+  }
+  return entry.complete && entry.naturalWidth ? entry : null;
+}
+function drawMap() {
+  chart.queued = false;
+  if (!mapPanel.classList.contains("shown")) return;
+  const ratio = sizeCanvas(mapCanvas), context = mapCanvas.getContext("2d");
+  const width = mapCanvas.clientWidth, height = mapCanvas.clientHeight;
+  context.setTransform(ratio, 0, 0, ratio, 0, 0);
+  context.fillStyle = "#dfe5e8";
+  context.fillRect(0, 0, width, height);
+  const z = Math.max(0, Math.min(19, Math.round(chart.zoom)));
+  const side = 256 * 2 ** (chart.zoom - z), count = 2 ** z;
+  const originX = chart.cx * count * side - width / 2, originY = chart.cy * count * side - height / 2;
+  for (let ty = Math.floor(originY / side); ty * side < originY + height; ty++) {
+    for (let tx = Math.floor(originX / side); tx * side < originX + width; tx++) {
+      const picture = tile(z, tx, ty);
+      if (picture) context.drawImage(picture, Math.floor(tx * side - originX), Math.floor(ty * side - originY), Math.ceil(side) + 1, Math.ceil(side) + 1);
+    }
+  }
+  const overlay = chart.overlay;
+  if (!overlay) return;
+  const world = count * side;
+  const x = overlay.left * world - originX, y = overlay.top * world - originY;
+  const w = (overlay.right - overlay.left) * world, h = (overlay.bottom - overlay.top) * world;
+  context.globalAlpha = Number($("opacity").value) / 100;
+  context.drawImage(overlay.canvas, x, y, w, h);
+  context.globalAlpha = 1;
+}
+function requestMap() { if (!chart.queued) { chart.queued = true; requestAnimationFrame(drawMap); } }
+function setMapMode(full) {
+  mapPanel.classList.toggle("full", full);
+  $("mapToggle").textContent = full ? "Back to the scan" : "Enlarge";
+  mapPanel.title = full ? "" : "Show on the real map";
+  chart.touched = false;
+  fitMap();
+  requestMap();
+}
+function showOnMap() {
+  const found = state.result && state.result.georef && state.result.georef.status === "found";
+  chart.overlay = found ? buildOverlay() : null;
+  if (!chart.overlay) { setMapMode(false); mapPanel.classList.remove("shown"); return; }
+  mapPanel.classList.add("shown");
+  if (!chart.touched) fitMap();
+  requestMap();
+}
+function save(blob, filename) {
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+function baseName() { return (state.name || "map").replace(/\.[^.]+$/, ""); }
+async function download(format, suffix) {
+  try {
+    const response = await call(query(format), { method: "POST", headers: { "Content-Type": "application/json" }, body: payload() });
+    if (!response.ok) throw new Error(await failure(response));
+    save(await response.blob(), baseName() + suffix);
+  } catch (error) { alert(error.message); }
+}
+async function run(quiet) {
+  clearTimeout(live.timer);
+  if (live.busy) { live.again = true; return; }
+  if (quiet !== true && editor.style.display === "flex") closeEditor(true);
+  const status = $("status");
+  live.busy = true;
+  live.again = false;
+  if (quiet !== true || !state.result) { status.className = ""; status.textContent = "Searching GeoNames…"; }
+  const sent = payload();
+  try {
+    const response = await call(query("json"), { method: "POST", headers: { "Content-Type": "application/json" }, body: sent });
+    if (response.status === 503) { live.again = true; }
+    else {
+      if (!response.ok) throw new Error(await failure(response));
+      const result = await response.json();
+      if (sent === payload()) {
+        state.result = result;
+        for (const label of state.labels) label.stale = false;
+        showResult();
+        if (quiet !== true && chart.overlay) setMapMode(true);
+      } else live.again = true;
+    }
+  } catch (error) {
+    resetResult();
+    status.className = "failed";
+    status.textContent = error.message;
+  }
+  live.busy = false;
+  render();
+  if (live.again) { live.again = false; live.timer = setTimeout(() => run(true), 600); }
+}
+async function importLabels(file) {
+  if (!state.width) { alert("Open the map image first."); return; }
+  try {
+    const response = await call("api/v1/labels", { method: "POST", headers: { "Content-Type": "text/plain" }, body: await file.text() });
+    if (!response.ok) throw new Error(await failure(response));
+    const sheet = await response.json();
+    const size = sheet.size_wh || [state.width, state.height];
+    const sx = state.width / size[0], sy = state.height / size[1];
+    for (const word of sheet.words) {
+      const xs = word.polygon.map((point) => point[0]), ys = word.polygon.map((point) => point[1]);
+      state.labels.push({ id: `m${state.nextId++}`, text: word.text, stale: true,
+        x: (Math.min(...xs) + Math.max(...xs)) / 2 * sx, y: (Math.min(...ys) + Math.max(...ys)) / 2 * sy });
+    }
+    persist();
+    render();
+    schedule();
+  } catch (error) { alert(error.message); }
+}
+
+let drag = null;
+stage.addEventListener("pointerdown", (event) => {
+  if (!state.width || event.button !== 0 || event.target.closest("#editor, #zoom, #drop, #mapPanel")) return;
+  event.preventDefault();
+  drag = { id: event.pointerId, x: event.clientX, y: event.clientY, originX: state.x, originY: state.y, moved: false,
+    marker: event.target.closest(".marker") };
+  stage.setPointerCapture(event.pointerId);
+});
+function dragTo(event) {
+  const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
+  if (!drag.moved && Math.hypot(dx, dy) < CLICK_SLOP) return;
+  drag.moved = true;
+  if (drag.marker) {
+    const label = labelById(drag.marker.dataset.id);
+    [label.x, label.y] = toImage(event.clientX, event.clientY);
+    label.x = Math.min(state.width, Math.max(0, label.x));
+    label.y = Math.min(state.height, Math.max(0, label.y));
+    label.stale = true;
+    drag.marker.style.left = `${label.x}px`;
+    drag.marker.style.top = `${label.y}px`;
+  } else {
+    stage.classList.add("panning");
+    state.x = drag.originX + dx;
+    state.y = drag.originY + dy;
+    applyView();
+  }
+}
+stage.addEventListener("pointermove", (event) => { if (drag && event.pointerId === drag.id) dragTo(event); });
+stage.addEventListener("pointercancel", () => { drag = null; stage.classList.remove("panning"); });
+stage.addEventListener("pointerup", (event) => {
+  if (!drag || event.pointerId !== drag.id) return;
+  dragTo(event);
+  const current = drag;
+  drag = null;
+  stage.classList.remove("panning");
+  if (current.moved) { if (current.marker) { persist(); render(); schedule(); } return; }
+  if (current.marker) { if (editor.style.display === "flex") closeEditor(true); openEditor(current.marker.dataset.id); return; }
+  if (editor.style.display === "flex") { closeEditor(true); return; }
+  const [x, y] = toImage(event.clientX, event.clientY);
+  if (x < 0 || y < 0 || x > state.width || y > state.height) return;
+  const label = { id: `m${state.nextId++}`, text: "", x, y, stale: true };
+  state.labels.push(label);
+  openEditor(label.id);
+});
+stage.addEventListener("wheel", (event) => {
+  event.preventDefault();
+  if (event.target.closest("#mapPanel")) return;
+  zoomAt(event.clientX, event.clientY, Math.exp(-event.deltaY * (event.ctrlKey ? 0.01 : 0.0015)));
+}, { passive: false });
+let mapDrag = null;
+mapPanel.addEventListener("pointerdown", (event) => {
+  if (event.button !== 0 || event.target.closest("#mapBar, #mapNote")) return;
+  event.preventDefault();
+  mapDrag = { id: event.pointerId, x: event.clientX, y: event.clientY, cx: chart.cx, cy: chart.cy, moved: false };
+  mapPanel.setPointerCapture(event.pointerId);
+});
+mapPanel.addEventListener("pointermove", (event) => {
+  if (!mapDrag || event.pointerId !== mapDrag.id || !mapPanel.classList.contains("full")) return;
+  const dx = event.clientX - mapDrag.x, dy = event.clientY - mapDrag.y;
+  if (!mapDrag.moved && Math.hypot(dx, dy) < CLICK_SLOP) return;
+  mapDrag.moved = true;
+  mapPanel.classList.add("panning");
+  const world = 256 * 2 ** chart.zoom;
+  chart.cx = mapDrag.cx - dx / world;
+  chart.cy = Math.max(0, Math.min(1, mapDrag.cy - dy / world));
+  chart.touched = true;
+  requestMap();
+});
+mapPanel.addEventListener("pointercancel", () => { mapDrag = null; mapPanel.classList.remove("panning"); });
+mapPanel.addEventListener("pointerup", (event) => {
+  if (!mapDrag || event.pointerId !== mapDrag.id) return;
+  const moved = mapDrag.moved;
+  mapDrag = null;
+  mapPanel.classList.remove("panning");
+  if (!moved && !mapPanel.classList.contains("full")) setMapMode(true);
+});
+mapPanel.addEventListener("wheel", (event) => {
+  event.preventDefault();
+  event.stopPropagation();
+  if (!mapPanel.classList.contains("full")) return;
+  const box = mapCanvas.getBoundingClientRect();
+  const px = event.clientX - box.left - box.width / 2, py = event.clientY - box.top - box.height / 2;
+  const before = 256 * 2 ** chart.zoom;
+  const next = Math.max(1, Math.min(19, chart.zoom - event.deltaY * (event.ctrlKey ? 0.01 : 0.0025)));
+  const after = 256 * 2 ** next;
+  chart.cx += px / before - px / after;
+  chart.cy += py / before - py / after;
+  chart.zoom = next;
+  chart.touched = true;
+  requestMap();
+}, { passive: false });
+$("mapToggle").onclick = () => setMapMode(!mapPanel.classList.contains("full"));
+$("opacity").oninput = requestMap;
+$("live").onchange = schedule;
+$("region").onchange = schedule;
+editor.addEventListener("submit", (event) => { event.preventDefault(); closeEditor(true); });
+nameInput.addEventListener("keydown", (event) => { if (event.key === "Escape") closeEditor(false); });
+$("remove").onclick = () => removeLabel(state.selected);
+$("list").addEventListener("click", (event) => {
+  const remove = event.target.closest("[data-remove]");
+  if (remove) { removeLabel(remove.dataset.remove); return; }
+  const item = event.target.closest("li");
+  if (!item) return;
+  const label = labelById(item.dataset.id);
+  const box = stage.getBoundingClientRect();
+  state.x = box.width / 2 - label.x * state.scale;
+  state.y = box.height / 2 - label.y * state.scale;
+  openEditor(label.id);
+});
+$("imageFile").onchange = (event) => { if (event.target.files[0]) loadImage(event.target.files[0]); event.target.value = ""; };
+$("labelFile").onchange = (event) => { if (event.target.files[0]) importLabels(event.target.files[0]); event.target.value = ""; };
+$("exportLabels").onclick = () => save(new Blob([JSON.stringify(JSON.parse(payload()), null, 2)], { type: "application/json" }),
+  baseName() + ".labels.json");
+$("clearLabels").onclick = () => {
+  if (!confirm(`Delete all ${state.labels.length} places?`)) return;
+  state.labels = [];
+  editor.style.display = "none";
+  state.selected = null;
+  resetResult();
+  persist();
+  render();
+};
+window.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && mapPanel.classList.contains("full")) setMapMode(false);
+});
+$("run").onclick = () => run(false);
+$("zoomIn").onclick = () => { const box = stage.getBoundingClientRect(); zoomAt(box.left + box.width / 2, box.top + box.height / 2, 1.4); };
+$("zoomOut").onclick = () => { const box = stage.getBoundingClientRect(); zoomAt(box.left + box.width / 2, box.top + box.height / 2, 1 / 1.4); };
+$("zoomFit").onclick = fit;
+window.addEventListener("dragover", (event) => event.preventDefault());
+window.addEventListener("drop", (event) => {
+  event.preventDefault();
+  const file = event.dataTransfer.files[0];
+  if (!file) return;
+  if (file.type.startsWith("image/")) loadImage(file); else importLabels(file);
+});
+window.addEventListener("resize", () => { applyView(); requestMap(); });
+call("api/v1/gazetteer", { method: "GET" }).then((response) => response.ok ? response.json() : null).then((body) => {
+  const active = body && body.gazetteer;
+  const tiles = (body && body.tiles) || {};
+  chart.url = tiles.url || "";
+  $("mapNote").textContent = chart.url ? (tiles.attribution || "") : "No background map is configured";
+  requestMap();
+  $("gazetteer").textContent = active ? `GeoNames: ${active.coverage} · ${Number(active.places).toLocaleString("en")} places`
+    : "No gazetteer installed yet";
+}).catch(() => {});
+render();
+</script>
+</body>
+</html>

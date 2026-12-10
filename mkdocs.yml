@@ -1,0 +1,71 @@
+site_name: MapAnchor
+site_description: Georeference historical maps from their place-name labels
+site_author: Moravian Library
+
+copyright: Code Apache-2.0 · GeoNames CC BY 4.0 · Moravian Library
+
+strict: true
+
+theme:
+  name: material
+  language: en
+  features:
+    - navigation.instant
+    - navigation.tracking
+    - navigation.sections
+    - navigation.top
+    - toc.follow
+    - content.code.copy
+    - search.suggest
+    - search.highlight
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: teal
+      accent: teal
+      toggle:
+        icon: material/weather-night
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: teal
+      accent: teal
+      toggle:
+        icon: material/weather-sunny
+        name: Switch to light mode
+
+nav:
+  - Home: index.md
+  - Install: install.md
+  - By hand: app.md
+  - CLI: cli.md
+  - HTTP API: api.md
+  - Inputs: input-formats.md
+  - Docker: docker.md
+  - Outputs: output-formats.md
+  - Gazetteer: gazetteer.md
+  - Configuration: configuration.md
+  - How it works: method.md
+  - FAQ: troubleshooting.md
+
+markdown_extensions:
+  - abbr
+  - admonition
+  - attr_list
+  - def_list
+  - footnotes
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - pymdownx.snippets
+  - pymdownx.superfences
+  - pymdownx.tabbed:
+      alternate_style: true
+
+plugins:
+  - search
